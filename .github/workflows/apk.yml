@@ -1,0 +1,103 @@
+name: APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dosyalar
+        run: |
+          mkdir -p src assets res/drawable res/mipmap-anydpi-v26
+          cat > AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.yazitura.app" android:versionCode="1" android:versionName="1.0">
+            <application android:label="Yazı Tura" android:icon="@mipmap/ic" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".Main" android:exported="true" android:screenOrientation="portrait">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > res/mipmap-anydpi-v26/ic.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@android:color/holo_red_dark"/>
+            <foreground android:drawable="@drawable/para"/>
+          </adaptive-icon>
+          EOF
+          cat > res/drawable/para.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#F3C04B" android:strokeColor="#A66D0B" android:strokeWidth="4" android:pathData="M54,30a24,24 0 1,0 0.1,0z"/>
+            <path android:strokeColor="#5B3703" android:strokeWidth="5" android:pathData="M45,44L54,55L63,44M54,55L54,66"/>
+          </vector>
+          EOF
+          cat > src/Main.java <<'EOF'
+          package com.yazitura.app;
+          public class Main extends android.app.Activity {
+            protected void onCreate(android.os.Bundle b) {
+              super.onCreate(b);
+              getWindow().setStatusBarColor(0xFFE2432A);
+              android.webkit.WebView w = new android.webkit.WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.loadUrl("file:///android_asset/index.html");
+              setContentView(w);
+            }
+          }
+          EOF
+          cat > assets/index.html <<'EOF'
+          <!DOCTYPE html><html lang="tr"><meta charset="utf-8"><title>Yazı Tura</title>
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+          *{box-sizing:border-box}
+          body{margin:0;height:100vh;display:flex;flex-direction:column;background:#e2432a;color:#3a0d06;font:17px/1.4 sans-serif;user-select:none}
+          button{font:inherit;-webkit-tap-highlight-color:transparent}
+          main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding-top:60px;perspective:900px}
+          #para{position:relative;width:62vw;height:62vw;max-width:290px;max-height:290px;padding:0;border:0;background:none;transform-style:preserve-3d;transition:transform .9s}
+          #para span{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#f3c04b;border:10px solid #c98a17;color:#5b3703;font-size:46px;font-weight:700;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+          #para .t{transform:rotateX(180deg);background:#dfe3e8;border-color:#959da8;color:#2c333c}
+          h1{margin:0;color:#fff;font-size:42px}
+          footer{background:#fff;padding:20px 16px}
+          #at{width:100%;height:58px;border:0;border-radius:14px;background:#3a0d06;color:#fff;font-size:20px;font-weight:700}
+          .s{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+          .s b{font-size:28px;margin-left:6px}
+          #sil{height:44px;border:0;background:none;color:inherit;text-decoration:underline}
+          </style>
+          <main><button id="para" aria-label="Parayı at"><span>Yazı</span><span class="t">Tura</span></button><h1 id="r" aria-live="polite">Parayı at</h1></main>
+          <footer><button id="at">Yazı tura at</button><div class="s"><span>Yazı<b id="y"></b></span><span>Tura<b id="t"></b></span><button id="sil">Sıfırla</button></div></footer>
+          <script>
+          const $=i=>document.getElementById(i);
+          let d=JSON.parse(localStorage.getItem('d')||'[0,0]'),aci=0,mesgul=false;
+          const ciz=()=>{$('y').textContent=d[0];$('t').textContent=d[1];localStorage.setItem('d',JSON.stringify(d))};
+          const at=()=>{
+            if(mesgul)return;mesgul=true;
+            const s=crypto.getRandomValues(new Uint8Array(1))[0]&1;
+            aci+=1440+((aci/180)%2===s?0:180);
+            $('para').style.transform='rotateX('+aci+'deg)';$('r').textContent='Havada…';
+            setTimeout(()=>{$('r').textContent=s?'Tura geldi':'Yazı geldi';d[s]++;ciz();mesgul=false},920);
+          };
+          $('para').onclick=$('at').onclick=at;
+          $('sil').onclick=()=>{if(!mesgul){d=[0,0];ciz();$('r').textContent='Parayı at'}};
+          ciz();
+          </script></html>
+          EOF
+      - name: Derle
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          JAR=$(ls $ANDROID_HOME/platforms/*/android.jar | sort -V | tail -1)
+          mkdir -p out
+          $BT/aapt2 compile --dir res -o res.zip
+          $BT/aapt2 link -o u.apk -I $JAR --manifest AndroidManifest.xml -A assets --min-sdk-version 26 --target-sdk-version 34 res.zip
+          javac -encoding UTF-8 -source 11 -target 11 -classpath $JAR -d out src/Main.java
+          $BT/d8 --lib $JAR --min-api 26 --output . $(find out -name '*.class')
+          zip -j u.apk classes.dex
+          $BT/zipalign -f 4 u.apk yazi-tura.apk
+          keytool -genkeypair -keystore k.jks -storepass yazitura -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname CN=YaziTura
+          $BT/apksigner sign --ks k.jks --ks-pass pass:yazitura yazi-tura.apk
+          $BT/apksigner verify yazi-tura.apk
+      - name: Yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v${{ github.run_number }} yazi-tura.apk -R $GITHUB_REPOSITORY --target $GITHUB_SHA --title "Yazı Tura" --notes "APK dosyasını indirip kur."
